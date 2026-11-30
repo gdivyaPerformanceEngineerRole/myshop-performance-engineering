@@ -3,10 +3,84 @@
 <head>
     <meta charset="UTF-8">
     <title>MyShop Application</title>
+
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            background-color: #f4f6f8;
+            margin: 30px;
+            color: #333;
+        }
+
+        h1 {
+            color: #1565c0;
+            text-align: center;
+        }
+
+        h2 {
+            color: #1565c0;
+        }
+
+        button {
+            background-color: #1565c0;
+            color: white;
+            padding: 10px 15px;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            margin: 5px;
+        }
+
+        button:hover {
+            background-color: #0d47a1;
+        }
+
+        input {
+            padding: 10px;
+            border: 1px solid #ccc;
+            border-radius: 5px;
+        }
+
+        #productList,
+        #productDetails,
+        #cartList {
+            background-color: white;
+            padding: 20px;
+            margin-top: 10px;
+            border-radius: 8px;
+            box-shadow: 0 2px 5px #ddd;
+        }
+
+        #productList p {
+            padding: 10px;
+            border-bottom: 1px solid #ddd;
+        }
+    </style>
 </head>
+
 <body>
 
     <h1>My Shop</h1>
+
+    <h2>Customer Login</h2>
+
+    <div id="loginSection">
+
+        <input type="text" id="username"
+               placeholder="Enter username">
+
+        <input type="password" id="password"
+               placeholder="Enter password">
+
+        <button id="loginButton">Login</button>
+
+        <button id="logoutButton" hidden>Logout</button>
+
+        <p id="loginMessage"></p>
+
+    </div>
+
+    <hr>
 
     <p>Browse and discover our products</p>
 
@@ -24,17 +98,98 @@
     <h2>Available Products</h2>
 
     <div id="productList"></div>
+
+    <h2>Product Details</h2>
+
+    <div id="productDetails"></div>
+
     <hr>
 
-<h2>Shopping Cart</h2>
+    <h2>Shopping Cart</h2>
 
-<button id="viewCartButton">View Cart</button>
+    <button id="viewCartButton">View Cart</button>
+    <button id="checkoutButton">Checkout</button>
 
-<div id="cartList"></div>
+    <p id="checkoutMessage"></p>
+
+    <div id="cartList"></div>
+    <hr>
+
+<h2>Order History</h2>
+
+<button id="myOrdersButton">My Orders</button>
+
+<div id="orderList"></div>
 
     <script>
 
-        // Display products
+        // Store JWT token
+
+        let accessToken = null;
+
+
+        // Customer Login
+
+        async function loginCustomer() {
+
+            const username =
+                document.getElementById("username").value;
+
+            const password =
+                document.getElementById("password").value;
+
+            const message =
+                document.getElementById("loginMessage");
+
+            accessToken = null;
+
+            document.getElementById("cartList").textContent = "";
+
+            try {
+
+                const response = await fetch("/login", {
+                    method: "POST",
+
+                    headers: {
+                        "Content-Type": "application/json"
+                    },
+
+                    body: JSON.stringify({
+                        username: username,
+                        password: password
+                    })
+                });
+
+                if (!response.ok) {
+                    message.textContent = "Login failed";
+                    message.style.color = "red";
+                    return;
+                }
+
+                const result = await response.json();
+
+                accessToken = result.access_token;
+                document.getElementById("logoutButton").hidden = false;
+                document.getElementById("loginButton").hidden = true;
+
+                message.textContent = "Login successful";
+                message.style.color = "green";
+
+                document.getElementById("password").value = "";
+
+            } catch (error) {
+
+                message.textContent =
+                    "Unable to connect to server";
+
+                message.style.color = "red";
+
+                console.error("Login request failed", error);
+            }
+        }
+
+
+        // Display Products
 
         function displayProducts(products) {
 
@@ -55,6 +210,15 @@
                 item.textContent =
                     `${product.name} - $${product.price} `;
 
+                const detailsButton =
+                    document.createElement("button");
+
+                detailsButton.textContent = "View Details";
+
+                detailsButton.addEventListener("click", () => {
+                    viewProductDetails(product.product_id);
+                });
+
                 const cartButton =
                     document.createElement("button");
 
@@ -64,11 +228,38 @@
                     addToCart(product.product_id);
                 });
 
+                item.appendChild(detailsButton);
+
                 item.appendChild(cartButton);
 
                 productList.appendChild(item);
 
             });
+        }
+
+
+        // View Product Details
+
+        async function viewProductDetails(productId) {
+
+            const response =
+                await fetch(`/products/${productId}`);
+
+            const details =
+                document.getElementById("productDetails");
+
+            if (!response.ok) {
+
+                details.textContent =
+                    "Failed to load product details.";
+
+                return;
+            }
+
+            const product = await response.json();
+
+            details.textContent =
+                `${product.name} | ${product.description} | Price: $${product.price}`;
         }
 
 
@@ -97,8 +288,10 @@
                 .getElementById("searchBox").value.trim();
 
             if (!keyword) {
+
                 document.getElementById("productList")
                     .textContent = "Please enter a product name.";
+
                 return;
             }
 
@@ -121,23 +314,30 @@
 
         async function addToCart(productId) {
 
+            if (!accessToken) {
+                alert("Please log in first");
+                return;
+            }
+
             const response = await fetch("/cart", {
 
                 method: "POST",
 
                 headers: {
-                    "Content-Type": "application/json"
+                    "Content-Type": "application/json",
+                    "Authorization": `Bearer ${accessToken}`
                 },
 
                 body: JSON.stringify({
-                    customer_id: 1,
                     product_id: productId,
                     quantity: 1
                 })
             });
 
             if (!response.ok) {
+
                 alert("Failed to add product to cart");
+
                 return;
             }
 
@@ -147,58 +347,185 @@
         }
 
 
+        // View Cart
+
+        async function viewCart() {
+
+            if (!accessToken) {
+                alert("Please log in first");
+                return;
+            }
+
+            const response = await fetch("/cart", {
+
+                headers: {
+                    "Authorization": `Bearer ${accessToken}`
+                }
+            });
+
+            const cartList =
+                document.getElementById("cartList");
+
+            if (!response.ok) {
+
+                cartList.textContent =
+                    "Failed to load cart.";
+
+                return;
+            }
+
+            const cartItems = await response.json();
+
+            cartList.textContent = "";
+
+            if (cartItems.length === 0) {
+
+                cartList.textContent =
+                    "Your cart is empty.";
+
+                return;
+            }
+
+            let total = 0;
+
+            cartItems.forEach(product => {
+
+                const item = document.createElement("p");
+
+                item.textContent =
+                    `${product.name} | Quantity: ${product.quantity} | Subtotal: $${product.subtotal}`;
+
+                cartList.appendChild(item);
+
+                total += Number(product.subtotal);
+            });
+
+            const totalAmount =
+                document.createElement("h3");
+
+            totalAmount.textContent =
+                `Total Amount: $${total.toFixed(2)}`;
+
+            cartList.appendChild(totalAmount);
+        }
+   // Checkout
+
+async function checkout() {
+
+    if (!accessToken) {
+        alert("Please log in first");
+        return;
+    }
+
+    const message =
+        document.getElementById("checkoutMessage");
+
+    try {
+
+        const response = await fetch("/checkout", {
+            method: "POST",
+            headers: {
+                "Authorization": `Bearer ${accessToken}`
+            }
+        });
+
+        const result = await response.json();
+
+        if (!response.ok) {
+            message.textContent = result.detail;
+            message.style.color = "red";
+            return;
+        }
+
+        message.textContent =
+            `Order placed successfully! Order ID: ${result.order_id} | Total: $${result.total_amount}`;
+
+        message.style.color = "green";
+
+        await viewCart();
+
+    } catch (error) {
+        message.textContent = "Checkout request failed";
+        message.style.color = "red";
+    }
+}
+// View Order History
+
+async function viewOrders() {
+
+    const orderList =
+        document.getElementById("orderList");
+
+    orderList.textContent = "";
+
+    if (!accessToken) {
+        alert("Please log in first");
+        return;
+    }
+
+    try {
+
+        const response = await fetch("/orders", {
+            method: "GET",
+            headers: {
+                "Authorization": `Bearer ${accessToken}`
+            }
+        });
+
+        if (!response.ok) {
+            orderList.textContent =
+                "Failed to load orders. Please log in again.";
+            return;
+        }
+
+        const orders = await response.json();
+
+        if (orders.length === 0) {
+            orderList.textContent = "No orders found.";
+            return;
+        }
+
+        orders.forEach(order => {
+
+            const item = document.createElement("p");
+
+            item.textContent =
+                `Order ID: ${order.order_id} | Total: $${Number(order.total_amount).toFixed(2)} | Status: ${order.order_status}`;
+
+            orderList.appendChild(item);
+        });
+
+    } catch (error) {
+        orderList.textContent = "Unable to load orders.";
+    }
+}
+
+// Customer Logout
+function logoutCustomer() {
+    window.location.reload();
+}
         // Button Event Listeners
+
+        document.getElementById("loginButton")
+            .addEventListener("click", loginCustomer);
 
         document.getElementById("browseButton")
             .addEventListener("click", browseProducts);
 
-      document.getElementById("searchButton")
-    .addEventListener("click", searchProducts);
-            async function viewCart() {
+        document.getElementById("searchButton")
+            .addEventListener("click", searchProducts);
 
-    const response = await fetch("/cart/1");
+        document.getElementById("viewCartButton")
+            .addEventListener("click", viewCart);
 
-    const cartList = document.getElementById("cartList");
+         document.getElementById("checkoutButton")
+            .addEventListener("click", checkout);
 
-    if (!response.ok) {
-        cartList.textContent = "Failed to load cart.";
-        return;
-    }
-
-    const cartItems = await response.json();
-
-    cartList.textContent = "";
-
-    if (cartItems.length === 0) {
-        cartList.textContent = "Your cart is empty.";
-        return;
-    }
-
-    let total = 0;
-
-    cartItems.forEach(product => {
-
-        const item = document.createElement("p");
-
-        item.textContent =
-            `${product.name} | Quantity: ${product.quantity} | Subtotal: $${product.subtotal}`;
-
-        cartList.appendChild(item);
-
-        total += Number(product.subtotal);
-    });
-
-    const totalAmount = document.createElement("h3");
-
-    totalAmount.textContent =
-        `Total Amount: $${total.toFixed(2)}`;
-
-    cartList.appendChild(totalAmount);
-}
-
-document.getElementById("viewCartButton")
-    .addEventListener("click", viewCart);
-
+        document.getElementById("myOrdersButton")
+            .addEventListener("click", viewOrders);
+        document.getElementById("logoutButton")
+           .addEventListener("click", logoutCustomer);
+            
 
     </script>
 

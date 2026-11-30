@@ -1,4 +1,5 @@
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Depends
+from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 import os
 from pydantic import BaseModel, Field
 from psycopg_pool import ConnectionPool
@@ -6,8 +7,21 @@ from contextlib import asynccontextmanager
 from dotenv import load_dotenv
 from fastapi.responses import FileResponse
 from pathlib import Path
+from pwdlib import PasswordHash
+import jwt
+from datetime import datetime, timedelta, timezone
 
 load_dotenv()
+JWT_SECRET_KEY = os.environ["JWT_SECRET_KEY"]
+JWT_ALGORITHM = os.getenv("JWT_ALGORITHM", "HS256")
+
+ACCESS_TOKEN_EXPIRE_MINUTES = int(
+    os.getenv("ACCESS_TOKEN_EXPIRE_MINUTES", "30")
+)
+
+password_hasher = PasswordHash.recommended()
+security = HTTPBearer(auto_error=False)
+
 BASE_DIR = Path(__file__).resolve().parent
 
 # Database connection pool
@@ -40,7 +54,40 @@ app = FastAPI(lifespan=lifespan)
 # Borrow a database connection
 def get_db_connection():
     return pool.connection()
+def get_current_customer(
+    credentials: HTTPAuthorizationCredentials = Depends(security)
+):
+    if credentials is None:
+        raise HTTPException(
+            status_code=401,
+            detail="Authentication required"
+        )
 
+    token = credentials.credentials
+
+    try:
+        payload = jwt.decode(
+            token,
+            JWT_SECRET_KEY,
+            algorithms=[JWT_ALGORITHM],
+            options={"require": ["exp", "sub"]}
+        )
+
+        customer_id = int(payload["sub"])
+
+        return customer_id
+
+    except jwt.ExpiredSignatureError:
+        raise HTTPException(
+            status_code=401,
+            detail="Token has expired"
+        )
+
+    except (jwt.InvalidTokenError, ValueError, TypeError):
+        raise HTTPException(
+            status_code=401,
+            detail="Invalid token"
+        )
 @app.get("/")
 def home():
     return {"message": "Welcome to MyShop"}
@@ -90,15 +137,17 @@ def search_products(keyword: str):
             columns = [desc.name for desc in cur.description]
 
             return [dict(zip(columns, row)) for row in rows]
-   
+        
 class CartItem(BaseModel):
-    customer_id: int
     product_id: int
     quantity: int = Field(default=1, gt=0)
 
 
 @app.post("/cart")
-def add_to_cart(item: CartItem):
+def add_to_cart(
+    item: CartItem,
+    customer_id: int = Depends(get_current_customer)
+):
     with get_db_connection() as conn:
         with conn.cursor() as cur:
 
@@ -122,7 +171,7 @@ def add_to_cart(item: CartItem):
                 quantity = cart.quantity + EXCLUDED.quantity
                 RETURNING cart_id, quantity
             """, (
-                item.customer_id,
+                customer_id,
                 item.product_id,
                 item.quantity
             ))
@@ -135,8 +184,10 @@ def add_to_cart(item: CartItem):
                 "cart_id": row[0],
                 "quantity": row[1]
             }
-@app.get("/cart/{customer_id}")
-def view_cart(customer_id: int):
+@app.get("/cart")
+def view_cart(
+    customer_id: int = Depends(get_current_customer)
+):
     with get_db_connection() as conn:
         with conn.cursor() as cur:
             cur.execute("""
@@ -164,3 +215,158 @@ def shop():
     return FileResponse(
         BASE_DIR / "Frontend" / "index.html"
     )
+    
+class LoginRequest(BaseModel):
+    username: str
+    password: str
+
+
+@app.post("/login")
+def login(user: LoginRequest):
+
+    with get_db_connection() as conn:
+        with conn.cursor() as cur:
+
+            cur.execute("""
+                SELECT customer_id, password_hash
+                FROM customers
+                WHERE username = %s
+            """, (user.username,))
+
+            customer = cur.fetchone()
+
+    if customer is None:
+        raise HTTPException(
+            status_code=401,
+            detail="Invalid username or password"
+        )
+
+    customer_id = customer[0]
+    stored_hash = customer[1]
+
+    if not password_hasher.verify(
+        user.password, stored_hash
+    ):
+        raise HTTPException(
+            status_code=401,
+            detail="Invalid username or password"
+        )
+
+    expiry = datetime.now(timezone.utc) + timedelta(
+        minutes=ACCESS_TOKEN_EXPIRE_MINUTES
+    )
+
+    token = jwt.encode(
+        {
+            "sub": str(customer_id),
+            "exp": expiry
+        },
+        JWT_SECRET_KEY,
+        algorithm=JWT_ALGORITHM
+    )
+
+    return {
+        "message": "Login successful",
+        "access_token": token,
+        "token_type": "bearer"
+    }
+    
+    
+@app.post("/checkout")
+def checkout(
+    customer_id: int = Depends(get_current_customer)
+):
+    with get_db_connection() as conn:
+        with conn.cursor() as cur:
+
+            # 1. Retrieve and lock cart items
+            cur.execute("""
+                SELECT c.product_id, c.quantity, p.price
+                FROM cart c
+                JOIN products p
+                ON c.product_id = p.product_id
+                WHERE c.customer_id = %s
+                FOR UPDATE OF c
+            """, (customer_id,))
+
+            items = cur.fetchall()
+
+            # 2. Validate cart
+            if not items:
+                raise HTTPException(
+                    status_code=400,
+                    detail="Cart is empty"
+                )
+
+            # 3. Calculate total amount
+            total_amount = sum(
+                item[1] * item[2] for item in items
+            )
+
+            # 4. Create order
+            cur.execute("""
+                INSERT INTO orders
+                (customer_id, total_amount)
+                VALUES (%s, %s)
+                RETURNING order_id
+            """, (customer_id, total_amount))
+
+            order_id = cur.fetchone()[0]
+
+            # 5. Insert order items
+            for product_id, quantity, price in items:
+                cur.execute("""
+                    INSERT INTO order_items
+                    (order_id, product_id,
+                     quantity, unit_price)
+                    VALUES (%s, %s, %s, %s)
+                """, (
+                    order_id,
+                    product_id,
+                    quantity,
+                    price
+                ))
+
+            # 6. Clear purchased cart items
+            for product_id, quantity, price in items:
+                cur.execute("""
+                    DELETE FROM cart
+                    WHERE customer_id = %s
+                    AND product_id = %s
+                """, (customer_id, product_id))
+
+            conn.commit()
+
+            return {
+                "message": "Order placed successfully",
+                "order_id": order_id,
+                "total_amount": total_amount,
+                "order_status": "PLACED"
+            }
+            
+# Order History API
+@app.get("/orders")
+def get_orders(
+    customer_id: int = Depends(get_current_customer)
+):
+    with get_db_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute("""
+                SELECT order_id,
+                       total_amount,
+                       order_status,
+                       created_at
+                FROM orders
+                WHERE customer_id = %s
+                ORDER BY created_at DESC
+            """, (customer_id,))
+
+            rows = cur.fetchall()
+            columns = [
+                desc.name for desc in cur.description
+            ]
+
+            return [
+                dict(zip(columns, row))
+                for row in rows
+            ]
