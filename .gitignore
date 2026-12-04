@@ -4,4 +4,6 @@ __pycache__/
 *.pyc
 loadtest_customers.csv
 customers.csv
-*.jtl
+*.jtlloadtest_customers*.csv
+
+loadtest_customers*.csv

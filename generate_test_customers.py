@@ -2,13 +2,13 @@ import os
 import csv
 import secrets
 import psycopg
-
 from dotenv import load_dotenv
 from pwdlib import PasswordHash
 
 load_dotenv()
 
 password_hasher = PasswordHash.recommended()
+
 conn = psycopg.connect(
     host=os.getenv("DB_HOST"),
     port=os.getenv("DB_PORT", "5432"),
@@ -18,6 +18,7 @@ conn = psycopg.connect(
 )
 
 print("Database connected successfully")
+
 products = [
     ("Laptop", 1, "Laptop", 1),
     ("Mouse", 2, "Mouse", 1),
@@ -25,7 +26,8 @@ products = [
 ]
 
 csv_rows = []
-for i in range(1, 6):
+
+for i in range(6, 201):
     username = f"loadtest_user_{i:03d}"
     email = f"{username}@example.com"
     password = secrets.token_urlsafe(16)
@@ -55,24 +57,13 @@ for i in range(1, 6):
 
     print(f"Created customer: {username}")
 
-with open("loadtest_customers.csv", "x",
+with open("loadtest_customers.csv", "a",
           newline="", encoding="utf-8") as file:
-
     writer = csv.writer(file)
-
-    writer.writerow([
-        "username",
-        "password",
-        "keyword",
-        "expected_product_id",
-        "product_name",
-        "quantity"
-    ])
-
     writer.writerows(csv_rows)
 
 conn.commit()
 conn.close()
 
 print("Customers saved successfully")
-print("CSV file generated successfully")
+print("CSV file updated successfully")

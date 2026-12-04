@@ -1,158 +1,166 @@
-# MyShop — E-Commerce Performance Engineering Project
+MyShop — E-Commerce Performance Engineering Project
+Project Overview
+MyShop is a hands-on e-commerce application developed to practice backend development, performance testing, and Site Reliability Engineering (SRE). The objective is to simulate realistic user workloads, identify bottlenecks, and improve application reliability.
 
-## Project Overview
+Project Status: Phase 3 — Performance Testing in Progress. Backend, database integration, core shopping functionality and initial JMeter script validation are implemented.
+Technology Stack
+Technology	Purpose
+Python	Backend programming and test data generation
+FastAPI	REST API development
+Uvicorn	ASGI application server
+PostgreSQL	Relational database
+psycopg	Database connectivity
+python-dotenv	Environment configuration
+JWT	Customer authentication
+HTML, CSS, JavaScript	Frontend development
+Apache JMeter	Performance testing
+Groovy	Dynamic pacing and runtime validation
+Git and GitHub	Version control
 
-MyShop is a hands-on e-commerce application being developed from scratch to practice backend development, performance testing, and Site Reliability Engineering (SRE).
 
-The objective is to build a realistic application, understand its architecture, simulate user workloads, identify performance bottlenecks, and improve application reliability.
+Application Architecture
+Browser / JMeter
+       |
+       | HTTP / REST API
+       v
+Uvicorn + FastAPI
+       |
+       | psycopg / connection pool
+       v
+PostgreSQL
+Implemented Functionality
+- FastAPI application and PostgreSQL integration.
+- Database connectivity verification.
+- Product listing, search and product details.
+- Customer login and token-based authentication.
+- Shopping cart, checkout and order history.
+- End-to-end JMeter API test script.
+Initial API Endpoints
+Method	Endpoint	Description
+GET	/	Application entry point
+GET	/test-db	Database connectivity verification (initial implementation)
+GET	/products	Retrieve products
 
-**Project Status:** Phase 1 — Basic Backend and Database Integration Completed
 
-## Technology Stack
+For the current API routes and request schemas, consult the FastAPI Swagger documentation at /docs.
+Running the Application Locally
+Create and activate a Python virtual environment. Install the project's dependencies from requirements.txt if available. The backend uses FastAPI, Uvicorn, psycopg, psycopg-pool, python-dotenv, PyJWT and pwdlib with Argon2 support.
 
-| Technology | Purpose |
-|---|---|
-| Python | Backend programming |
-| FastAPI | REST API development |
-| Uvicorn | ASGI application server |
-| PostgreSQL | Relational database |
-| psycopg | PostgreSQL database connectivity |
-| python-dotenv | Environment configuration |
-| Git and GitHub | Version control |
-| JMeter | Planned performance testing |
-
-## Application Architecture
-
-```text
-Chrome Browser
-      |
-      | HTTP GET /products
-      v
-Uvicorn Web Server
-      |
-      v
-FastAPI Application (main.py)
-      |
-      | psycopg
-      v
-PostgreSQL Database
-      |
-      v
-products Table
-      |
-      | SQL Query Results
-      v
-FastAPI JSON Response
-      |
-      v
-Chrome Browser
-```
-
-## Completed Features
-
-### 1. FastAPI Application Setup
-
-Created a Python application using FastAPI and configured Uvicorn to run the backend locally.
-
-### 2. PostgreSQL Integration
-
-Configured database connectivity using psycopg and environment variables.
-
-### 3. Database Connectivity Verification
-
-Implemented `/test-db` to verify successful communication between FastAPI and PostgreSQL.
-
-### 4. Product Retrieval API
-
-Implemented `/products` to retrieve product records from PostgreSQL and return them as JSON.
-
-Successfully verified three product records: Laptop, Mouse, and Keyboard.
-
-## Implemented API Endpoints
-
-| Method | Endpoint | Description |
-|---|---|---|
-| GET | `/` | Application welcome message |
-| GET | `/test-db` | PostgreSQL connectivity verification |
-| GET | `/products` | Retrieve all products |
-
-## Running the Application Locally
-
-Create and activate a Python virtual environment, then install the required dependencies:
-
-```bash
-pip install fastapi uvicorn psycopg python-dotenv
-```
-
-Configure PostgreSQL connection variables in a local `.env` file:
-
-```dotenv
+Configure a local .env file using your own values:
 DB_HOST=localhost
 DB_PORT=5432
 DB_NAME=myshop_db
 DB_USER=postgres
 DB_PASSWORD=your_local_password
-```
-
-Create a PostgreSQL database and a `products` table with the expected columns and sample data before testing the product API.
-
-Start the application:
-
-```bash
+JWT_SECRET_KEY=your_local_secret
+JWT_ALGORITHM=HS256
+ACCESS_TOKEN_EXPIRE_MINUTES=30
+Initialize the PostgreSQL schema and test data using the project database setup. Start the application from the directory containing main.py:
 uvicorn main:app --reload
-```
+Open http://127.0.0.1:8000/docs to explore the API. Never commit the local .env file or real credentials.
+JMeter End-to-End Business Journey
+1. Login
+2. Browse products
+3. Search products
+4. View product details
+5. Add to cart
+6. View cart
+7. Checkout
+8. View order history
+Script Implementation
+- CSV-based parameterization with end-of-file handling.
+- Dynamic correlation of JWT access tokens and order identifiers.
+- Response assertions and business response validation.
+- Random think time to simulate user behaviour.
+- Dynamic pacing using thread-local JMeter variables and Groovy.
+- Runtime logging and PostgreSQL order count validation.
+Dynamic Pacing Implementation and Validation — December 4, 2026
+Test Configuration
+Parameter	Value
+Virtual users	5
+Ramp-up	10 seconds
+Iterations per user	3
+Available test customer records	200
+Expected business journeys	15
+Target cycle time	90 seconds
+Target steady-state journeys per hour	200 (assumed for pacing validation)
 
-Test the API:
 
-- http://127.0.0.1:8000/
-- http://127.0.0.1:8000/test-db
-- http://127.0.0.1:8000/products
+Pacing Calculation
+Target journeys per user per hour = 200 / 5 = 40
+Target cycle time = 3600 / 40 = 90 seconds
+Dynamic delay = max(0, target cycle time - elapsed journey time)
+Elapsed journey time includes the activity between the iteration start and the pacing calculation, including configured think times. If elapsed time exceeds the target cycle time, no additional pacing delay is applied.
 
-## Technical Challenges Resolved
+Example from the validation log:
+Elapsed journey time: 24,026 ms
+Calculated pacing delay: 65,974 ms
+Total target cycle time: 90,000 ms
+The 200 journeys/hour value is a theoretical steady-state target, not a measured hourly throughput from the short validation run.
+Database Validation
+Metric	Result
+Test customer records	200
+Expected new orders	15
+Orders created during the test window	15
+Order count validation	Passed
 
-During development, the following issues were encountered and resolved:
 
-- Database authentication failure caused by a missing password configuration.
+SELECT COUNT(*) AS total_test_customers
+FROM public.customers
+WHERE username LIKE 'loadtest_user_%';
+
+SELECT COUNT(*) AS total_orders
+FROM public.orders;
+
+SELECT COUNT(*) AS latest_test_orders
+FROM public.orders
+WHERE created_at >= '2026-12-04 12:17:18'
+  AND created_at < '2026-12-04 12:22:00';
+The timestamp query assumes the database timestamps align with the test clock. The order count matched the expected number of journeys; this is aggregate validation, not individual order reconciliation.
+Test Evidence
+- JMeter Summary Report.
+- JMeter Aggregate Report.
+- Dynamic pacing validation log.
+- Database validation queries (sql/database_validation.sql).
+Review the saved reports for exact response-time, throughput and error-rate measurements. Only sanitized evidence should be published. Exclude credentials, access tokens, customer-level data and sensitive log content.
+Technical Challenges Resolved
+- Database authentication failure caused by missing password configuration.
 - HTTP 500 error caused by an incorrect SQL table name.
-- Verified PostgreSQL connectivity independently before implementing product retrieval.
-- Configured Git and successfully uploaded the initial application code to GitHub.
+- Database connectivity verification before product retrieval.
+- Dynamic token correlation and CSV parameterization.
+- Dynamic pacing calculation and runtime validation.
+- Git and GitHub setup.
+Performance Engineering Roadmap
+Phase 1 — Backend Foundation (Completed)
+- [x] FastAPI setup
+- [x] PostgreSQL integration
+- [x] Database connectivity verification
+- [x] Product listing API
+Phase 2 — Core E-Commerce Functionality (Implemented)
+- [x] Product details and search
+- [x] Customer authentication
+- [x] Shopping cart
+- [x] Checkout and order history
+- [ ] Further frontend and functional validation
+Phase 3 — Performance Testing (In Progress)
+- [x] End-to-end JMeter scripting
+- [x] Parameterization and correlation
+- [x] Response assertions
+- [x] Random think time and dynamic pacing
+- [x] Initial PostgreSQL order count validation
+- [ ] Formal workload modelling and transaction volumes
+- [ ] Define non-functional requirements (NFRs)
+- [ ] Non-GUI execution and HTML reporting
+- [ ] Baseline testing
+- [ ] Load, stress, spike and endurance testing
+- [ ] Bottleneck investigation and optimization
+Phase 4 — Monitoring and SRE (Planned)
+- [ ] Docker containerization
+- [ ] Kubernetes deployment
+- [ ] Prometheus and Grafana monitoring
+- [ ] Dynatrace and Splunk integration
+- [ ] Reliability and failure-recovery experiments
+Learning Objective
+This project emphasizes practical implementation, architecture understanding, independent troubleshooting, workload modelling, performance analysis and evidence-based optimization.
 
-## Performance Engineering Roadmap
-
-### Phase 1 — Backend Foundation (Completed)
-
-- FastAPI setup
-- PostgreSQL integration
-- Database connectivity verification
-- Product listing API
-
-### Phase 2 — E-Commerce Functionality (Planned)
-
-- Product details API
-- Product search and filtering
-- Customer authentication
-- Shopping cart
-- Checkout and order management
-
-### Phase 3 — Performance Testing (Planned)
-
-- Define non-functional requirements
-- Develop workload models
-- Create JMeter test scripts
-- Execute baseline, load, stress, spike, and endurance tests
-- Analyze response time, throughput, and error rate
-- Identify and investigate bottlenecks
-
-### Phase 4 — Monitoring and SRE (Planned)
-
-- Docker containerization
-- Kubernetes deployment
-- Prometheus and Grafana monitoring
-- Dynatrace and Splunk integration
-- Reliability and failure-recovery experiments
-
-## Learning Objective
-
-This project emphasizes practical implementation, architecture understanding, independent troubleshooting, and performance engineering skills.
-
-Development is ongoing. Future updates will include additional APIs, performance test plans, monitoring dashboards, test results, and optimization findings.
+The current milestone validates the test script and pacing approach. It does not establish production capacity or demonstrate compliance with performance NFRs. Future updates will document workload assumptions, performance targets, test results, monitoring dashboards and optimization findings.
