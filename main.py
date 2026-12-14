@@ -1,3 +1,4 @@
+from fastapi.encoders import jsonable_encoder
 from fastapi import FastAPI, HTTPException, Depends
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 import os
@@ -9,6 +10,8 @@ from fastapi.responses import FileResponse
 from pathlib import Path
 from pwdlib import PasswordHash
 import jwt
+import redis
+import json
 from datetime import datetime, timedelta, timezone
 
 load_dotenv()
@@ -37,6 +40,14 @@ pool = ConnectionPool(
     max_size=10,
     timeout=30,
     open=False
+)
+redis_client = redis.Redis(
+    host="localhost",
+    port=6379,
+    db=0,
+    decode_responses=True,
+    socket_connect_timeout=2,
+    socket_timeout=2
 )
 
 # Application startup and shutdown
@@ -99,12 +110,38 @@ def test_db():
 
 @app.get("/products")
 def get_products():
+    cache_key = "products:all"
+
+    # Step 1: Check Redis cache
+    try:
+        cached_data = redis_client.get(cache_key)
+
+        if cached_data is not None:
+            return json.loads(cached_data)
+
+    except redis.RedisError:
+        pass
+
+    # Step 2: Retrieve data from PostgreSQL
     with get_db_connection() as conn:
         with conn.cursor() as cur:
             cur.execute("SELECT * FROM products")
             rows = cur.fetchall()
             columns = [desc.name for desc in cur.description]
-            return [dict(zip(columns, row)) for row in rows]
+            products = [dict(zip(columns, row)) for row in rows]
+
+    # Step 3: Store data in Redis
+    try:
+        redis_client.setex(
+            cache_key,
+            300,
+            json.dumps(jsonable_encoder(products))
+        )
+    except redis.RedisError:
+        pass
+
+    # Step 4: Return product data
+    return products
 
 @app.get("/products/{product_id}")
 def get_product_by_id(product_id: int):
