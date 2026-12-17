@@ -1,3 +1,4 @@
+import logging
 from fastapi.encoders import jsonable_encoder
 from fastapi import FastAPI, HTTPException, Depends
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
@@ -13,6 +14,8 @@ import jwt
 import redis
 import json
 from datetime import datetime, timedelta, timezone
+import time
+from fastapi import Request
 
 load_dotenv()
 JWT_SECRET_KEY = os.environ["JWT_SECRET_KEY"]
@@ -26,6 +29,18 @@ password_hasher = PasswordHash.recommended()
 security = HTTPBearer(auto_error=False)
 
 BASE_DIR = Path(__file__).resolve().parent
+# Application logging configuration
+LOG_DIR = BASE_DIR / "logs"
+LOG_DIR.mkdir(exist_ok=True)
+
+logging.basicConfig(
+    filename=LOG_DIR / "myshop.log",
+    level=logging.INFO,
+    format="%(asctime)s | %(levelname)s | %(name)s | %(message)s",
+    encoding="utf-8"
+)
+
+logger = logging.getLogger("myshop")
 
 # Database connection pool
 pool = ConnectionPool(
@@ -54,13 +69,33 @@ redis_client = redis.Redis(
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     pool.open()
+    logger.info("MyShop application starting")
     try:
         pool.wait()
+        logger.info("Database connection pool initialized successfully")
         yield
     finally:
         pool.close()
 
 app = FastAPI(lifespan=lifespan)
+
+
+@app.middleware("http")
+async def log_requests(request: Request, call_next):
+    start_time = time.perf_counter()
+
+    response = await call_next(request)
+
+    duration = (time.perf_counter() - start_time) * 1000
+
+    logger.info(
+        f"method={request.method} "
+        f"endpoint={request.url.path} "
+        f"status_code={response.status_code} "
+        f"response_time_ms={duration:.2f}"
+    )
+
+    return response
 
 # Borrow a database connection
 def get_db_connection():
