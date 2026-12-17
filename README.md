@@ -164,3 +164,47 @@ Learning Objective
 This project emphasizes practical implementation, architecture understanding, independent troubleshooting, workload modelling, performance analysis and evidence-based optimization.
 
 The current milestone validates the test script and pacing approach. It does not establish production capacity or demonstrate compliance with performance NFRs. Future updates will document workload assumptions, performance targets, test results, monitoring dashboards and optimization findings.
+## Redis Performance Evaluation - December 2026
+
+### 200-User Load Test Comparison
+
+| Metric | Baseline | Redis |
+|---|---:|---:|
+| Requests | 18,259 | 17,059 |
+| Average response time | 163.64 ms | 201.98 ms |
+| P95 response time | 596 ms | 727 ms |
+| Maximum response time | 14,163 ms | 14,007 ms |
+| Error rate | 0% | 0% |
+| Browse Products average | 37.92 ms | 77.18 ms |
+| Browse Products P95 | 53 ms | 80 ms |
+
+### Redis Cache Observations
+
+- Cache hits: 2,313
+- Cache misses: 5
+- Observed cache hit ratio: 99.78%
+- Redis server GET execution: 0.030 ms
+- Python Redis GET round-trip: 1.604 ms
+- Cache TTL: 300 seconds
+
+### Findings
+
+Redis caching was operational, but the
+end-to-end response times did not improve.
+
+Both tests recorded zero failed HTTP samples.
+
+Application logging overhead, thread contention,
+and environmental differences require further
+investigation.
+
+The exact root cause remains unconfirmed.
+Redis counters are cumulative, and the isolated
+GET measurement was taken outside the load test.
+
+### Monitoring
+
+Integrated FastAPI application logging with Splunk
+for endpoint-level response time, HTTP status,
+request rate, error rate and latency analysis.
+
